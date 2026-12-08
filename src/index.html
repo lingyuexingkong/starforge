@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>星拓分身</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- 设置弹窗 -->
+  <div id="settingsModal" class="modal" style="display: none;">
+    <div class="modal-content">
+      <h3>API 设置</h3>
+      <label>API 地址</label>
+      <input type="text" id="apiUrl" placeholder="https://api.siliconflow.cn/v1/chat/completions">
+      <label>API Key</label>
+      <input type="password" id="apiKey" placeholder="sk-...">
+      <label>模型名称</label>
+      <input type="text" id="modelName" placeholder="Qwen/Qwen2.5-7B-Instruct">
+      <div class="modal-actions">
+        <button id="saveConfigBtn" class="send-btn">保存</button>
+        <button id="closeConfigBtn" class="switch-btn">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 换分身弹窗 -->
+  <div id="handoffModal" class="modal" style="display: none;">
+    <div class="modal-content">
+      <h3>换分身交接</h3>
+      
+      <!-- 第一步：输入关注点 -->
+      <div id="handoffStep1">
+        <label>请输入你接下来关注的要点（可选，留空则全量交接）：</label>
+        <input type="text" id="focusInput" placeholder="例如：我们现在重点去写 UI 样式">
+        <div class="modal-actions">
+          <button id="generateHandoffBtn" class="send-btn">生成交接清单</button>
+          <button id="cancelHandoffBtn" class="switch-btn">取消</button>
+        </div>
+      </div>
+
+      <!-- 第二步：预览并确认清单 -->
+      <div id="handoffStep2" style="display: none;">
+        <label>交接清单（可以在这里手动修改，删减不需要的内容）：</label>
+        <textarea id="handoffText" style="height: 150px; margin-bottom: 12px;"></textarea>
+        <div class="modal-actions">
+          <button id="confirmHandoffBtn" class="send-btn">确认交接并清空对话</button>
+          <button id="backHandoffBtn" class="switch-btn">返回</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-container">
+    <!-- 左栏：分身时间线 -->
+    <aside class="sidebar-left">
+      <div class="sidebar-header">
+        <button class="new-chat-btn">+ 新建项目</button>
+        <button id="openSettingsBtn" style="margin-top:10px; width:100%; background:none; border:none; color:#888; cursor:pointer;">⚙ 设置 API</button>
+      </div>
+      <div class="avatar-list" id="avatarList">
+        <!-- 加了 data-id="1" -->
+        <div class="avatar-item active" id="currentAvatar" data-id="1">
+          <div class="avatar-title">A1 — 初始分身</div>
+          <div class="avatar-meta">0 轮 · 当前</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 中栏：对话区域 -->
+    <main class="chat-area">
+      <div class="chat-messages" id="chatMessages">
+        <div class="message system">
+          <div class="msg-content">你正在与分身 A1 对话。</div>
+        </div>
+      </div>
+      
+      <div class="input-area">
+        <textarea id="userInput" placeholder="输入消息..."></textarea>
+        <div class="action-buttons">
+          <button id="switchAvatarBtn" class="switch-btn">换分身</button>
+          <button id="sendBtn" class="send-btn">发送</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- 右栏：记忆仓库 -->
+    <aside class="sidebar-right">
+      <div class="warehouse-header">记忆仓库 (闭源版可用)</div>
+      <div class="warehouse-search">
+        <input type="text" placeholder="搜索历史精华...">
+      </div>
+      <div class="warehouse-list">
+        <div class="entry-card">
+          <div class="entry-type type-decision">决策</div>
+          <div class="entry-title">演示数据：选知乎引流</div>
+          <div class="entry-meta">来自 A1 · 点击注入</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+  
+  <script src="renderer/main.js"></script>
+</body>
+</html>
