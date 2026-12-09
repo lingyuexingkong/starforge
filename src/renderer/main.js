@@ -1,11 +1,15 @@
 let currentConfig = null;
-let chatHistory = []; 
 let currentAvatarId = 1; 
 let currentRound = 0;
 
-// 历史分身快照存储
+// avatarHistory 是唯一的数据真相源
 let avatarHistory = [
-  { id: 1, title: 'A1 — 初始分身', rounds: 0, messages: [] }
+  { 
+    id: 1, 
+    title: 'A1 — 初始分身', 
+    rounds: 0, 
+    messages: [] 
+  }
 ];
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -18,15 +22,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   const handoffModal = document.getElementById('handoffModal');
   const handoffStep1 = document.getElementById('handoffStep1');
   const handoffStep2 = document.getElementById('handoffStep2');
+
+  // --- 窗口控制 ---
+  document.getElementById('btn-min').addEventListener('click', () => window.starforgeAPI.windowControl.minimize());
+  document.getElementById('btn-max').addEventListener('click', () => window.starforgeAPI.windowControl.maximize());
+  document.getElementById('btn-close').addEventListener('click', () => window.starforgeAPI.windowControl.close());
+
+  // --- 下拉菜单 ---
+  const menuTrigger = document.querySelector('.menu-trigger');
+  const dropdownMenu = document.getElementById('dropdownMenu');
   
-  // 更新初始欢迎语
-  chatMessages.innerHTML = '<div class="message system"><div class="msg-content">你正在与分身 A1 对话。</div></div>';
+  menuTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    dropdownMenu.style.display = dropdownMenu.style.display === 'block' ? 'none' : 'block';
+  });
 
-  currentConfig = await window.starforgeAPI.getConfig();
-  if (!currentConfig) settingsModal.style.display = 'flex';
+  document.addEventListener('click', () => {
+    dropdownMenu.style.display = 'none';
+  });
 
-  // --- 设置交互 ---
-  document.getElementById('openSettingsBtn').addEventListener('click', () => {
+  document.getElementById('menuSettings').addEventListener('click', () => {
     if (currentConfig) {
       document.getElementById('apiUrl').value = currentConfig.apiUrl || '';
       document.getElementById('apiKey').value = currentConfig.apiKey || '';
@@ -35,8 +50,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     settingsModal.style.display = 'flex';
   });
 
-  document.getElementById('closeConfigBtn').addEventListener('click', () => settingsModal.style.display = 'none');
+  document.getElementById('menuAbout').addEventListener('click', () => {
+    alert('星拓分身 (StarForge) v0.1\n基于 Electron 构建的本地 AI 客户端。');
+  });
 
+  document.getElementById('menuQuit').addEventListener('click', () => {
+    window.starforgeAPI.windowControl.close();
+  });
+
+  // --- 初始化 ---
+  currentConfig = await window.starforgeAPI.getConfig();
+  if (!currentConfig) settingsModal.style.display = 'flex';
+
+  // 初始化 A1 系统提示
+  avatarHistory[0].messages.push({ role: 'system', content: '你是分身 A1，请与用户开始对话。' });
+  updateChatUI(currentAvatarId);
+
+  // --- 设置保存 ---
   document.getElementById('saveConfigBtn').addEventListener('click', async () => {
     currentConfig = {
       apiUrl: document.getElementById('apiUrl').value.trim(),
@@ -48,21 +78,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     appendMessage('system', 'API 配置已更新');
   });
 
-  // --- 发送消息交互 ---
+  // --- 发送消息 ---
   sendBtn.addEventListener('click', async () => {
     const text = input.value.trim();
-    if (!text || !currentConfig) return;
+    if (!text || !currentConfig) {
+      if (!currentConfig) alert("请通过左上角菜单设置 API Key");
+      return;
+    }
 
+    const currentData = avatarHistory.find(a => a.id === currentAvatarId);
+    
+    // 1. 更新 UI 和 数据
     appendMessage('user', text);
     input.value = '';
-    chatHistory.push({ role: 'user', content: text });
-    
-    // 更新当前分身的记录
-    const currentData = avatarHistory.find(a => a.id === currentAvatarId);
     currentData.messages.push({ role: 'user', content: text });
     currentRound++;
+    currentData.rounds = currentRound;
     updateAvatarMeta();
 
+    // 2. 请求 API
     const loadingDiv = appendMessage('assistant', '思考中...');
     sendBtn.disabled = true;
 
@@ -70,7 +104,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       apiUrl: currentConfig.apiUrl,
       apiKey: currentConfig.apiKey,
       modelName: currentConfig.modelName,
-      messages: chatHistory
+      messages: currentData.messages // 直接传当前分身的历史
     });
 
     loadingDiv.remove();
@@ -78,12 +112,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (response.success) {
       appendMessage('assistant', response.content);
-      chatHistory.push({ role: 'assistant', content: response.content });
       currentData.messages.push({ role: 'assistant', content: response.content });
     } else {
       appendMessage('system', `请求失败: ${response.error}`);
-      chatHistory.pop();
+      currentData.messages.pop(); // 回滚用户消息
       currentRound--;
+      currentData.rounds = currentRound;
       updateAvatarMeta();
     }
   });
@@ -92,53 +126,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendBtn.click(); }
   });
 
-  // --- 左侧分身列表点击（查看历史 或 切回当前） ---
+  // --- 切换分身 ---
   document.getElementById('avatarList').addEventListener('click', (e) => {
     const item = e.target.closest('.avatar-item');
     if (!item) return;
     
     const avatarId = parseInt(item.getAttribute('data-id'));
     
-    // 切换高亮
     document.querySelectorAll('.avatar-item').forEach(el => el.classList.remove('active'));
     item.classList.add('active');
 
-    // 渲染对应的对话
-    const historyData = avatarHistory.find(a => a.id === avatarId);
-    if (historyData) {
-      chatMessages.innerHTML = '';
-      if (avatarId !== currentAvatarId) {
-         appendMessage('system', `正在查看冻结分身 A${avatarId} 的历史记录（只读模式）`);
-      } else {
-         appendMessage('system', `你正在与分身 A${avatarId} 对话。`);
-      }
-      historyData.messages.forEach(msg => {
-          if(msg.role !== 'system') appendMessage(msg.role, msg.content);
-      });
-    }
+    updateChatUI(avatarId);
 
-    // 【关键修复】根据点开的身份，切换输入框和按钮状态
     if (avatarId === currentAvatarId) {
-      // 点回当前分身，恢复可输入状态
       input.disabled = false;
       input.placeholder = '输入消息...';
       sendBtn.disabled = false;
       switchBtn.disabled = false;
-      
-      // 恢复底层的 chatHistory（以防万一）
-      chatHistory = avatarHistory.find(a => a.id === currentAvatarId).messages.slice();
     } else {
-      // 查看历史分身，进入只读状态
       input.disabled = true;
-      input.placeholder = '冻结的分身无法继续对话，请点击上方分身列表切回当前对话';
+      input.placeholder = '冻结的分身无法继续对话';
       sendBtn.disabled = true;
-      switchBtn.disabled = true; // 历史模式下不能换分身
+      switchBtn.disabled = true;
     }
   });
 
-  // --- 换分身核心交互 ---
+  // --- 换分身 (星拓) ---
   switchBtn.addEventListener('click', () => {
-    if (chatHistory.length < 2) {
+    if (avatarHistory.find(a => a.id === currentAvatarId).messages.length < 3) {
       alert('对话太少，至少聊几轮再换分身吧~');
       return;
     }
@@ -159,6 +174,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.textContent = 'AI 提炼中...';
     btn.disabled = true;
 
+    const currentData = avatarHistory.find(a => a.id === currentAvatarId);
     const prompt = `以下是用户与AI的对话历史。${focus ? `用户表示接下来关注的要点是：${focus}。` : '请全量交接。'}
 请阅读以上全部对话，生成一份交接清单。清单应包含：
 1. 用户的核心需求和背景
@@ -168,7 +184,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 5. 重要约束条件
 删除闲聊。交接清单应该简洁清晰。不要编造。`;
 
-    const msgs = [...chatHistory, { role: 'user', content: prompt }];
+    const msgs = [...currentData.messages, { role: 'user', content: prompt }];
 
     const res = await window.starforgeAPI.sendRequest({
       apiUrl: currentConfig.apiUrl,
@@ -189,31 +205,40 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  // --- 确认交接 ---
   document.getElementById('confirmHandoffBtn').addEventListener('click', () => {
     const handoffContent = document.getElementById('handoffText').value.trim();
     handoffModal.style.display = 'none';
     document.getElementById('focusInput').value = '';
 
-    // 1. 更新旧分身状态数据
+    // 1. 冻结旧分身
     const oldData = avatarHistory.find(a => a.id === currentAvatarId);
-    oldData.rounds = currentRound;
-    
-    // 2. 更新旧分身 UI
-    const oldAvatar = document.querySelector(`.avatar-item[data-id="${oldData.id}"]`);
-    if (oldAvatar) {
-      oldAvatar.classList.remove('active');
-      oldAvatar.querySelector('.avatar-meta').textContent = `${currentRound} 轮 · 冻结`;
-      oldAvatar.removeAttribute('id'); // 去掉 currentAvatar 标记
+    const oldAvatarEl = document.querySelector(`.avatar-item[data-id="${oldData.id}"]`);
+    if (oldAvatarEl) {
+      oldAvatarEl.classList.remove('active');
+      oldAvatarEl.querySelector('.avatar-meta').textContent = `${oldData.rounds} 轮 · 冻结`;
+      oldAvatarEl.removeAttribute('id'); 
     }
 
-    // 3. 创建新分身
+    // 2. 创建新分身数据（包含完整的交接清单和打招呼消息）
     currentAvatarId++;
     currentRound = 0;
     
-    avatarHistory.push({
-      id: currentAvatarId, title: `A${currentAvatarId} — 接替分身`, rounds: 0, messages: []
-    });
+    const sysPrompt = `你是分身 A${currentAvatarId}。你刚从前任分身手里接过了工作。以下是前任留给你的交接清单：\n\n${handoffContent}\n\n请基于此交接清单，继续与用户对话。`;
+    const greeting = `你好，我是新接手的 A${currentAvatarId}。我已经读取了交接清单，完全了解目前的进度。请问接下来我们做什么？`;
 
+    const newAvatarData = {
+      id: currentAvatarId, 
+      title: `A${currentAvatarId} — 接替分身`, 
+      rounds: 0, 
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'assistant', content: greeting }
+      ]
+    };
+    avatarHistory.push(newAvatarData);
+
+    // 3. 渲染新分身 UI
     const newAvatarHtml = `
       <div class="avatar-item active" id="currentAvatar" data-id="${currentAvatarId}">
         <div class="avatar-title">A${currentAvatarId} — 接替分身</div>
@@ -222,28 +247,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     `;
     document.getElementById('avatarList').insertAdjacentHTML('afterbegin', newAvatarHtml);
 
-    // 4. 清空对话区，恢复输入
+    // 4. 更新中栏 UI 和状态
     chatMessages.innerHTML = '';
     input.disabled = false;
     input.placeholder = '输入消息...';
     sendBtn.disabled = false;
     switchBtn.disabled = false;
 
-    // 5. 重置纯净的 ChatHistory
-    chatHistory = [
-      { role: 'system', content: `你是分身 A${currentAvatarId}。你刚从前任分身手里接过了工作。以下是前任留给你的交接清单：\n\n${handoffContent}\n\n请基于此交接清单，继续与用户对话。` }
-    ];
-
-    // 把系统提示也存进历史记录里
-    avatarHistory[avatarHistory.length - 1].messages.push({ role: 'system', content: `已接收交接清单。` });
-
     appendMessage('system', `A${currentAvatarId} 已接管。交接清单已载入底层。`);
-    appendMessage('assistant', `你好，我是新接手的 A${currentAvatarId}。我已经读取了交接清单，完全了解目前的进度。请问接下来我们做什么？`);
+    appendMessage('assistant', greeting);
   });
 
+  // 辅助函数
+  function updateChatUI(avatarId) {
+    const historyData = avatarHistory.find(a => a.id === avatarId);
+    if (!historyData) return;
+    
+    chatMessages.innerHTML = '';
+    if (avatarId !== currentAvatarId) {
+      appendMessage('system', `正在查看冻结分身 A${avatarId} 的历史记录（只读模式）`);
+    } else {
+      appendMessage('system', `你正在与分身 A${avatarId} 对话。`);
+    }
+    
+    // 跳过第一条系统提示，渲染其余的消息
+    historyData.messages.forEach((msg, index) => {
+      if (msg.role !== 'system') {
+        appendMessage(msg.role, msg.content);
+      }
+    });
+  }
+
   function updateAvatarMeta() {
-    const meta = document.querySelector('#currentAvatar .avatar-meta');
-    if (meta) meta.textContent = `${currentRound} 轮 · 当前`;
+    const currentData = avatarHistory.find(a => a.id === currentAvatarId);
+    if (currentData) {
+      const meta = document.querySelector('#currentAvatar .avatar-meta');
+      if (meta) meta.textContent = `${currentRound} 轮 · 当前`;
+    }
   }
 
   function appendMessage(role, text) {

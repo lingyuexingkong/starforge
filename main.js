@@ -2,7 +2,6 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-// 配置文件路径
 const configPath = path.join(app.getPath('userData'), 'config.json');
 
 function createWindow() {
@@ -12,6 +11,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: "星拓分身",
+    frame: false, // 👈 开启无边框，隐藏丑陋的系统顶栏
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -20,13 +20,19 @@ function createWindow() {
   });
 
   mainWindow.loadFile('src/index.html');
-  // mainWindow.webContents.openDevTools(); // 调试时可以打开
+
+  // 👈 窗口控制事件
+  ipcMain.on('window-min', () => mainWindow.minimize());
+  ipcMain.on('window-max', () => {
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.on('window-close', () => mainWindow.close());
 }
 
 app.whenReady().then(() => {
   createWindow();
 
-  // 1. 读取配置
   ipcMain.handle('get-config', () => {
     if (fs.existsSync(configPath)) {
       return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
@@ -34,13 +40,11 @@ app.whenReady().then(() => {
     return null;
   });
 
-  // 2. 保存配置
   ipcMain.handle('save-config', (event, config) => {
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
     return true;
   });
 
-  // 3. 发送对话请求（主进程代理）
   ipcMain.handle('send-api-request', async (event, { apiUrl, apiKey, modelName, messages }) => {
     try {
       const response = await fetch(apiUrl, {
